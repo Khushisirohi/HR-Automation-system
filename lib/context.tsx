@@ -172,32 +172,94 @@ export function HRSystemProvider({ children }: { children: ReactNode }) {
 
   // Allocation operations
   const addAllocation = (allocation: Allocation) => {
-    setAllocations([...allocations, allocation]);
-    // Update candidate status
-    const candidate = getCandidateById(allocation.candidateId);
-    if (candidate) {
-      updateCandidate({ ...candidate, status: "Allocated" });
-    }
-  };
+  // Prevent duplicate active allocation
+  const alreadyAllocated = allocations.some(
+    (a) =>
+      a.candidateId === allocation.candidateId &&
+      a.status === "Active"
+  );
+
+  if (alreadyAllocated) {
+    alert("This candidate is already allocated to an active project.");
+    return;
+  }
+
+  // Find the project
+  const project = projects.find(
+    (p) => p.id === allocation.projectId
+  );
+
+  if (!project) {
+    alert("Project not found.");
+    return;
+  }
+
+  // Check project allocation capacity
+  const activeProjectAllocations = allocations.filter(
+    (a) =>
+      a.projectId === allocation.projectId &&
+      a.status === "Active"
+  );
+
+  if (
+    activeProjectAllocations.length >= project.internsRequired
+  ) {
+    alert(
+      `This project already has the maximum number of interns (${project.internsRequired}).`
+    );
+    return;
+  }
+
+  // Add allocation
+  setAllocations((prev) => [...prev, allocation]);
+
+  // Update candidate status
+  setCandidates((prev) =>
+    prev.map((candidate) =>
+      candidate.id === allocation.candidateId
+        ? { ...candidate, status: "Allocated" }
+        : candidate
+    )
+  );
+};
 
   const removeAllocation = (allocationId: string) => {
-    setAllocations(allocations.map(a => 
-      a.id === allocationId ? { ...a, status: "Removed" } : a
-    ));
-    // Update candidate status if no other active allocations
-    const allocation = allocations.find(a => a.id === allocationId);
-    if (allocation) {
-      const hasOtherAllocations = allocations.filter(a => 
-        a.candidateId === allocation.candidateId && a.status === "Active" && a.id !== allocationId
-      ).length > 0;
-      if (!hasOtherAllocations) {
-        const candidate = getCandidateById(allocation.candidateId);
-        if (candidate) {
-          updateCandidate({ ...candidate, status: "Available" });
-        }
-      }
-    }
-  };
+  const allocation = allocations.find(
+    (a) => a.id === allocationId
+  );
+
+  if (!allocation) {
+    return;
+  }
+
+  // Mark allocation as removed
+  setAllocations((prev) =>
+    prev.map((a) =>
+      a.id === allocationId
+        ? { ...a, status: "Removed" }
+        : a
+    )
+  );
+
+  // Check whether candidate has another active allocation
+  const hasOtherActiveAllocation = allocations.some(
+    (a) =>
+      a.id !== allocationId &&
+      a.candidateId === allocation.candidateId &&
+      a.status === "Active"
+  );
+
+  // Make candidate available if no active allocation remains
+  if (!hasOtherActiveAllocation) {
+    setCandidates((prev) =>
+      prev.map((candidate) =>
+        candidate.id === allocation.candidateId
+          ? { ...candidate, status: "Available" }
+          : candidate
+      )
+    );
+  }
+};
 
   const getAllocationsByProject = (projectId: string): Allocation[] => {
     return allocations.filter(a => a.projectId === projectId && a.status === "Active");
