@@ -1,183 +1,417 @@
-import { Candidate, ProjectRequirement, MatchResult, SkillRequirement } from "@/types/index";
-import { normalizeSkill, normalizeSkills, findMatchingSkills } from "./skillNormalization";
+import {
+  Candidate,
+  ProjectRequirement,
+  MatchResult,
+} from "@/types/index";
 
+import {
+  normalizeSkill,
+  normalizeSkills,
+} from "./skillNormalization";
+
+
+/**
+ * ---------------------------------------------------------
+ * SKILL SCORE - 50 POINTS
+ * ---------------------------------------------------------
+ *
+ * Required skills  -> 35 points
+ * Preferred skills -> 15 points
+ */
 export function calculateSkillScore(
   candidate: Candidate,
   project: ProjectRequirement
-): { score: number; matchedRequired: string[]; matchedPreferred: string[]; missingRequired: string[] } {
-  const candidateSkillsNormalized = normalizeSkills(candidate.skills).map(s => s.toLowerCase());
-  
-  // Calculate required skills match (35 points)
-  const requiredSkillsNames = project.requiredSkills.map(s => s.name);
-  const requiredSkillsNormalized = normalizeSkills(requiredSkillsNames).map(s => s.toLowerCase());
-  
-  const matchedRequired = requiredSkillsNormalized.filter(skill => candidateSkillsNormalized.includes(skill));
-  const requiredMatchPercentage = requiredSkillsNames.length > 0 
-    ? matchedRequired.length / requiredSkillsNames.length 
-    : 1;
-  const requiredScore = requiredMatchPercentage * 35;
-  
-  // Calculate preferred skills match (15 points)
-  const preferredSkillsNames = project.preferredSkills.map(s => s.name);
-  const preferredSkillsNormalized = normalizeSkills(preferredSkillsNames).map(s => s.toLowerCase());
-  
-  const matchedPreferred = preferredSkillsNormalized.filter(skill => candidateSkillsNormalized.includes(skill));
-  const preferredMatchPercentage = preferredSkillsNames.length > 0 
-    ? matchedPreferred.length / preferredSkillsNames.length 
-    : 0;
-  const preferredScore = preferredMatchPercentage * 15;
-  
-  // Get actual skill names back (not normalized)
-  const matchedRequiredNames = requiredSkillsNames.filter((_, idx) => 
-    candidateSkillsNormalized.includes(requiredSkillsNormalized[idx])
+): {
+  score: number;
+  matchedRequired: string[];
+  matchedPreferred: string[];
+  missingRequired: string[];
+} {
+
+  const candidateSkills = new Set(
+    normalizeSkills(candidate.skills)
+      .map(skill => skill.toLowerCase())
   );
-  const matchedPreferredNames = preferredSkillsNames.filter((_, idx) => 
-    candidateSkillsNormalized.includes(preferredSkillsNormalized[idx])
+
+  const requiredSkills = project.requiredSkills.map(
+    skill => skill.name
   );
-  const missingRequired = requiredSkillsNames.filter((_, idx) => 
-    !candidateSkillsNormalized.includes(requiredSkillsNormalized[idx])
+
+  const preferredSkills = project.preferredSkills.map(
+    skill => skill.name
   );
-  
+
+
+  // Required skills
+  const matchedRequired = requiredSkills.filter(skill =>
+    candidateSkills.has(
+      normalizeSkill(skill).toLowerCase()
+    )
+  );
+
+  const missingRequired = requiredSkills.filter(skill =>
+    !candidateSkills.has(
+      normalizeSkill(skill).toLowerCase()
+    )
+  );
+
+
+  // Preferred skills
+  const matchedPreferred = preferredSkills.filter(skill =>
+    candidateSkills.has(
+      normalizeSkill(skill).toLowerCase()
+    )
+  );
+
+
+  const requiredPercentage =
+    requiredSkills.length > 0
+      ? matchedRequired.length / requiredSkills.length
+      : 1;
+
+  const preferredPercentage =
+    preferredSkills.length > 0
+      ? matchedPreferred.length / preferredSkills.length
+      : 0;
+
+
+  const requiredScore = requiredPercentage * 35;
+  const preferredScore = preferredPercentage * 15;
+
+
   return {
-    score: Math.min(50, requiredScore + preferredScore),
-    matchedRequired: matchedRequiredNames,
-    matchedPreferred: matchedPreferredNames,
+    score: Math.min(
+      50,
+      requiredScore + preferredScore
+    ),
+
+    matchedRequired,
+    matchedPreferred,
     missingRequired,
   };
 }
 
+
+/**
+ * ---------------------------------------------------------
+ * ACADEMIC SCORE - 15 POINTS
+ * ---------------------------------------------------------
+ */
 export function calculateAcademicScore(
   candidate: Candidate,
   project: ProjectRequirement
-): { score: number; warnings: string[] } {
+): {
+  score: number;
+  warnings: string[];
+} {
+
   let score = 0;
   const warnings: string[] = [];
-  
-  // CGPA Scoring
+
+
+  // CGPA based scoring
   if (candidate.cgpa >= 9.0) {
-    score += 15;
+    score = 15;
   } else if (candidate.cgpa >= 8.5) {
-    score += 13;
+    score = 13;
   } else if (candidate.cgpa >= 8.0) {
-    score += 11;
+    score = 11;
   } else if (candidate.cgpa >= 7.5) {
-    score += 8;
+    score = 8;
   } else if (candidate.cgpa >= 7.0) {
-    score += 5;
+    score = 5;
   } else {
-    score += 2;
+    score = 2;
   }
-  
-  // Check minimum CGPA requirement
-  if (project.minimumCGPA && candidate.cgpa < project.minimumCGPA) {
-    warnings.push(`Does Not Meet Minimum CGPA (Required: ${project.minimumCGPA}, Candidate: ${candidate.cgpa})`);
+
+
+  // Minimum CGPA requirement
+  if (
+    project.minimumCGPA &&
+    candidate.cgpa < project.minimumCGPA
+  ) {
+    warnings.push(
+      `Does Not Meet Minimum CGPA (Required: ${project.minimumCGPA}, Candidate: ${candidate.cgpa})`
+    );
   }
-  
-  // Degree match
-  if (project.degree && candidate.degree === project.degree) {
-    // Already counted in CGPA
+
+
+  // Degree mismatch
+  if (
+    project.degree &&
+    candidate.degree &&
+    candidate.degree.toLowerCase() !==
+      project.degree.toLowerCase()
+  ) {
+    warnings.push(
+      `Degree mismatch (Required: ${project.degree})`
+    );
   }
-  
-  // Branch match
-  if (project.branch && candidate.branch !== project.branch) {
-    // Slight penalty but not disqualifying
+
+
+  // Branch mismatch
+  if (
+    project.branch &&
+    candidate.branch &&
+    candidate.branch.toLowerCase() !==
+      project.branch.toLowerCase()
+  ) {
+    warnings.push(
+      `Branch mismatch (Preferred: ${project.branch})`
+    );
   }
-  
+
+
   return {
     score: Math.min(15, score),
     warnings,
   };
 }
 
+
+/**
+ * ---------------------------------------------------------
+ * PROJECT RELEVANCE SCORE - 20 POINTS
+ * ---------------------------------------------------------
+ *
+ * Looks at:
+ * - Project title
+ * - Project description
+ * - Technologies
+ * - Candidate experience
+ * - Candidate skills
+ */
 export function calculateProjectRelevanceScore(
   candidate: Candidate,
   project: ProjectRequirement
 ): number {
-  let relevanceScore = 0;
-  
-  // Normalize project keywords
-  const projectKeywordsNormalized = project.keywords.map(k => k.toLowerCase());
-  
-  // Check candidate projects for keyword overlap
-  const candidateProjectText = candidate.projects
-    .map(p => `${p.title} ${p.description} ${p.technologies.join(' ')}`.toLowerCase())
-    .join(' ');
-  
-  const candidateExperienceText = candidate.experience
-    .map(e => `${e.title} ${e.description || ''}`.toLowerCase())
-    .join(' ');
-  
-  const allCandidateText = `${candidateProjectText} ${candidateExperienceText} ${candidate.skills.join(' ').toLowerCase()}`;
-  
-  // Count keyword matches
-  const matchedKeywords = projectKeywordsNormalized.filter(keyword => 
-    allCandidateText.includes(keyword.toLowerCase())
-  );
-  
-  const keywordMatchPercentage = projectKeywordsNormalized.length > 0 
-    ? matchedKeywords.length / projectKeywordsNormalized.length 
-    : 0.5;
-  
-  // Check for relevant projects/experience
-  let hasRelevantProject = false;
-  candidate.projects.forEach(p => {
-    const projectText = `${p.title} ${p.description} ${p.technologies.join(' ')}`.toLowerCase();
-    const projectKeywordMatch = projectKeywordsNormalized.filter(k => projectText.includes(k)).length;
-    if (projectKeywordMatch >= 2) {
-      hasRelevantProject = true;
-    }
-  });
-  
-  // Scoring
-  relevanceScore = keywordMatchPercentage * 15;
-  if (hasRelevantProject) {
-    relevanceScore += 5;
+
+  const keywords = project.keywords || [];
+
+
+  if (keywords.length === 0) {
+    return 10;
   }
-  
-  return Math.min(20, relevanceScore);
+
+
+  // Candidate project information
+  const candidateProjectText = candidate.projects
+    .map(project =>
+      `${project.title} ${project.description} ${project.technologies.join(" ")}`
+    )
+    .join(" ")
+    .toLowerCase();
+
+
+  // Candidate experience information
+  const candidateExperienceText = candidate.experience
+    .map(experience =>
+      `${experience.title} ${experience.description || ""}`
+    )
+    .join(" ")
+    .toLowerCase();
+
+
+  // Candidate skills
+  const candidateSkillsText = candidate.skills
+    .join(" ")
+    .toLowerCase();
+
+
+  const allCandidateText =
+    `${candidateProjectText} ${candidateExperienceText} ${candidateSkillsText}`;
+
+
+  // Find matching keywords
+  const matchedKeywords = keywords.filter(keyword =>
+    allCandidateText.includes(
+      keyword.toLowerCase()
+    )
+  );
+
+
+  const keywordPercentage =
+    matchedKeywords.length / keywords.length;
+
+
+  let score = keywordPercentage * 15;
+
+
+  // Strong project relevance
+  const hasHighlyRelevantProject =
+    candidate.projects.some(candidateProject => {
+
+      const projectText =
+        `${candidateProject.title} ${candidateProject.description} ${candidateProject.technologies.join(" ")}`
+          .toLowerCase();
+
+
+      const matches = keywords.filter(keyword =>
+        projectText.includes(
+          keyword.toLowerCase()
+        )
+      ).length;
+
+
+      return matches >= 2;
+    });
+
+
+  if (hasHighlyRelevantProject) {
+    score += 5;
+  }
+
+
+  return Math.min(20, score);
 }
 
-export function calculateExperienceScore(candidate: Candidate): number {
+
+/**
+ * ---------------------------------------------------------
+ * EXPERIENCE SCORE - 10 POINTS
+ * ---------------------------------------------------------
+ */
+export function calculateExperienceScore(
+  candidate: Candidate
+): number {
+
   let score = 0;
-  
-  // Internship experience
-  if (candidate.experience.length >= 1) {
+
+
+  // Internship / work experience
+  if (candidate.experience.length >= 2) {
     score += 5;
-  } else if (candidate.experience.length > 0) {
-    score += 3;
+  } else if (candidate.experience.length === 1) {
+    score += 4;
   }
-  
+
+
   // Research experience
-  if (candidate.research && candidate.research.length > 0) {
-    score += 3;
-  }
-  
-  // Publications
-  if (candidate.research && candidate.research.some(r => r.toLowerCase().includes('publish') || r.toLowerCase().includes('paper'))) {
+  if (
+    candidate.research &&
+    candidate.research.length > 0
+  ) {
     score += 2;
   }
-  
-  // Certifications
-  if (candidate.certifications && candidate.certifications.length > 0) {
-    score += Math.min(2, candidate.certifications.length);
+
+
+  // Publications
+  if (
+    candidate.research &&
+    candidate.research.some(research =>
+      research.toLowerCase().includes("publish") ||
+      research.toLowerCase().includes("paper") ||
+      research.toLowerCase().includes("publication")
+    )
+  ) {
+    score += 1;
   }
-  
+
+
+  // Certifications
+  if (
+    candidate.certifications &&
+    candidate.certifications.length > 0
+  ) {
+    score += Math.min(
+      2,
+      candidate.certifications.length
+    );
+  }
+
+
   return Math.min(10, score);
 }
 
+
+/**
+ * ---------------------------------------------------------
+ * FINAL ATS SCORE - 100 POINTS
+ * ---------------------------------------------------------
+ *
+ * Skills             -> 50
+ * Academics          -> 15
+ * Project relevance  -> 20
+ * Experience         -> 10
+ * Overall fit        -> 5
+ *
+ * TOTAL = 100
+ */
 export function calculateATSScore(
   candidate: Candidate,
   project: ProjectRequirement
 ): MatchResult {
-  const skillResult = calculateSkillScore(candidate, project);
-  const academicResult = calculateAcademicScore(candidate, project);
-  const projectRelevanceScore = calculateProjectRelevanceScore(candidate, project);
-  const experienceScore = calculateExperienceScore(candidate);
-  
-  const totalScore = skillResult.score + academicResult.score + projectRelevanceScore + experienceScore;
-  
-  // Determine classification
-  let classification: MatchResult['classification'];
+
+  const skillResult =
+    calculateSkillScore(
+      candidate,
+      project
+    );
+
+
+  const academicResult =
+    calculateAcademicScore(
+      candidate,
+      project
+    );
+
+
+  const projectRelevanceScore =
+    calculateProjectRelevanceScore(
+      candidate,
+      project
+    );
+
+
+  const experienceScore =
+    calculateExperienceScore(
+      candidate
+    );
+
+
+  /**
+   * Overall fit bonus
+   *
+   * Gives up to 5 additional points when
+   * the candidate satisfies the important
+   * project requirements.
+   */
+  let overallFitScore = 0;
+
+
+  // All required skills matched
+  if (
+    skillResult.missingRequired.length === 0 &&
+    project.requiredSkills.length > 0
+  ) {
+    overallFitScore += 3;
+  }
+
+
+  // Meets minimum CGPA
+  if (
+    !project.minimumCGPA ||
+    candidate.cgpa >= project.minimumCGPA
+  ) {
+    overallFitScore += 2;
+  }
+
+
+  const totalScore =
+    skillResult.score +
+    academicResult.score +
+    projectRelevanceScore +
+    experienceScore +
+    overallFitScore;
+
+
+  /**
+   * Classification
+   */
+  let classification:
+    MatchResult["classification"];
+
+
   if (totalScore >= 90) {
     classification = "Excellent Match";
   } else if (totalScore >= 80) {
@@ -189,50 +423,176 @@ export function calculateATSScore(
   } else {
     classification = "Low Match";
   }
-  
-  // Generate strengths
+
+
+  /**
+   * Strengths
+   */
   const strengths: string[] = [];
-  if (skillResult.matchedRequired.length === project.requiredSkills.length) {
-    strengths.push("All required skills matched");
+
+
+  if (
+    skillResult.missingRequired.length === 0 &&
+    project.requiredSkills.length > 0
+  ) {
+    strengths.push(
+      "All required skills matched"
+    );
   }
-  if (candidate.cgpa >= project.minimumCGPA + 0.5) {
-    strengths.push("Excellent academic profile");
+
+
+  if (
+    skillResult.matchedPreferred.length > 0
+  ) {
+    strengths.push(
+      `${skillResult.matchedPreferred.length} preferred skill(s) matched`
+    );
   }
+
+
+  if (candidate.cgpa >= 9.0) {
+    strengths.push(
+      "Excellent academic performance"
+    );
+  } else if (candidate.cgpa >= 8.5) {
+    strengths.push(
+      "Strong academic performance"
+    );
+  }
+
+
   if (projectRelevanceScore >= 15) {
-    strengths.push("Highly relevant project experience");
+    strengths.push(
+      "Highly relevant project experience"
+    );
   }
-  if (candidate.research && candidate.research.length > 0) {
-    strengths.push("Research experience");
+
+
+  if (
+    candidate.research &&
+    candidate.research.length > 0
+  ) {
+    strengths.push(
+      "Research experience"
+    );
   }
-  
-  // Generate warnings
-  const warnings = [...academicResult.warnings];
-  if (skillResult.missingRequired.length > 0) {
-    warnings.push(`Missing required skills: ${skillResult.missingRequired.join(', ')}`);
+
+
+  if (
+    candidate.experience.length > 0
+  ) {
+    strengths.push(
+      "Relevant professional experience"
+    );
   }
-  
+
+
+  /**
+   * Warnings
+   */
+  const warnings = [
+    ...academicResult.warnings,
+  ];
+
+
+  if (
+    skillResult.missingRequired.length > 0
+  ) {
+    warnings.push(
+      `Missing required skills: ${skillResult.missingRequired.join(", ")}`
+    );
+  }
+
+
+  /**
+   * Final result
+   */
   return {
     candidateId: candidate.id,
     projectId: project.id,
+
     totalScore: Math.round(totalScore),
-    skillScore: Math.round(skillResult.score),
-    academicScore: Math.round(academicResult.score),
-    projectRelevanceScore: Math.round(projectRelevanceScore),
-    experienceScore: Math.round(experienceScore),
-    matchedRequiredSkills: skillResult.matchedRequired,
-    matchedPreferredSkills: skillResult.matchedPreferred,
-    missingSkills: skillResult.missingRequired,
+
+    skillScore: Math.round(
+      skillResult.score
+    ),
+
+    academicScore: Math.round(
+      academicResult.score
+    ),
+
+    projectRelevanceScore: Math.round(
+      projectRelevanceScore
+    ),
+
+    experienceScore: Math.round(
+      experienceScore
+    ),
+
+    matchedRequiredSkills:
+      skillResult.matchedRequired,
+
+    matchedPreferredSkills:
+      skillResult.matchedPreferred,
+
+    missingSkills:
+      skillResult.missingRequired,
+
     strengths,
+
     warnings,
+
     classification,
   };
 }
 
+
+/**
+ * ---------------------------------------------------------
+ * RANK CANDIDATES
+ * ---------------------------------------------------------
+ *
+ * Highest score appears first.
+ *
+ * If two candidates have the same score,
+ * required skill match is used as a tie-breaker.
+ */
 export function rankCandidatesForProject(
   candidates: Candidate[],
   project: ProjectRequirement
 ): MatchResult[] {
+
   return candidates
-    .map(candidate => calculateATSScore(candidate, project))
-    .sort((a, b) => b.totalScore - a.totalScore);
+    .map(candidate =>
+      calculateATSScore(
+        candidate,
+        project
+      )
+    )
+    .sort((a, b) => {
+
+      // Primary: total score
+      if (b.totalScore !== a.totalScore) {
+        return b.totalScore - a.totalScore;
+      }
+
+
+      // Secondary: required skills matched
+      if (
+        b.matchedRequiredSkills.length !==
+        a.matchedRequiredSkills.length
+      ) {
+        return (
+          b.matchedRequiredSkills.length -
+          a.matchedRequiredSkills.length
+        );
+      }
+
+
+      // Tertiary: academic score
+      return (
+        b.academicScore -
+        a.academicScore
+      );
+    });
 }
